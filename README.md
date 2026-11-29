@@ -16,6 +16,7 @@ Control an LG webOS TV from any browser on the same Wi‑Fi. A tiny Node.js serv
 - Automatic TV discovery (SSDP + network scan)
 - Keyboard shortcuts on desktop
 - **Live view of the TV screen** on your phone (~1 fps, no audio) with playing/paused status
+- **YouTube search**: find a song on your phone, tap it to play on the TV, Next / Previous
 - No cloud, no account — everything stays on your local network
 
 ## Requirements
@@ -84,6 +85,7 @@ npm run tv -- volume 20
 npm run tv -- launch netflix
 npm run tv -- input hdmi2
 npm run tv -- off
+npm run tv -- yt arijit singh            # play the top YouTube result
 npm run tv -- help        # all commands
 ```
 
@@ -91,6 +93,22 @@ Run `npm link` once to get a global `tv` command (`tv mute`, `tv home`, …).
 To control a server on another machine, set `TV_REMOTE_URL=http://192.168.1.10:8080`.
 
 Every action is also a plain HTTP call, e.g. `curl -X POST http://localhost:8080/api/button/HOME`.
+
+## YouTube
+
+The **YouTube** tab lets you change what's playing from another room: search for a song or video, tap a result and it plays on the TV. **⏮ / ⏭** play the previous / next result from that search; ▶ and ❚❚ play and pause. The card at the top shows the song you started from this app and whether the TV is playing or paused.
+
+It works without any setup by reading YouTube's search page. That can break if YouTube changes their site, so for a reliable setup add a free YouTube Data API key ([create one](https://console.cloud.google.com/apis/library/youtube.googleapis.com), about 100 searches a day free):
+
+```bash
+YOUTUBE_API_KEY=your-key npm start
+```
+
+or put `"youtubeApiKey": "your-key"` in `config.json`.
+
+If someone changes the video with the TV's own remote, the card still shows the last song picked here: the TV doesn't report the title of what YouTube is playing.
+
+From a terminal: `tv yt kishore kumar songs` (plays the top result), `tv yt next`, `tv yt now`.
 
 ## Keyboard shortcuts (desktop)
 

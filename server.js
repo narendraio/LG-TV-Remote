@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LGTV, discover, localIPs, macFromArp, macOf, wakeOnLan } from './lgtv.js';
+import { searchYouTube, isVideoId } from './youtube.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG = process.env.CONFIG_PATH ? path.resolve(process.env.CONFIG_PATH) : path.join(__dirname, 'config.json');
@@ -339,6 +340,61 @@ app.post('/api/sleep', wrap(async (req) => {
   }
   ensureConnected().then((t) => t.toast(`Sleep timer: TV will turn off in ${minutes} min`)).catch(() => {});
   return { ok: true, ...sleepState() };
+}));
+
+// ---------- YouTube: search on the phone, play on the TV ----------
+// The search results a song was picked from become the "queue" for Next/Previous,
+// shared by every phone and the CLI.
+const ytKey = () => String(process.env.YOUTUBE_API_KEY || config.youtubeApiKey || '').trim();
+const yt = { cache: new Map(), lastSearch: [], queue: [], index: -1, playing: null };
+app.get('/api/youtube/search', wrap(async (req) => {
+  const q = String(req.query.q || '').trim();
+  const hit = yt.cache.get(q.toLowerCase());
+  let data;
+  if (hit && Date.now() - hit.at < 10 * 60_000) data = hit.data;
+  else {
+    data = await searchYouTube(q, { key: ytKey() });
+    yt.cache.set(q.toLowerCase(), { at: Date.now(), data });
+    if (yt.cache.size > 50) yt.cache.delete(yt.cache.keys().next().value);
+  }
+  yt.lastSearch = data.results;
+  return { ok: true, query: q, ...data };
+}));
+async function playVideo(v) {
+  await (await ensureConnected()).playYouTube(v.id);
+  yt.playing = { ...v, at: Date.now() };
+  return { ok: true, playing: yt.playing, index: yt.index, queueLength: yt.queue.length };
+}
+app.post('/api/youtube/play', wrap(async (req) => {
+  const id = String(req.body?.id || '');
+  if (!isVideoId(id)) throw new Error('Not a YouTube video id');
+  const i = yt.lastSearch.findIndex((v) => v.id === id);
+  if (i >= 0) { yt.queue = yt.lastSearch; yt.index = i; }
+  else { yt.index = yt.queue.findIndex((v) => v.id === id); }
+  const v = yt.queue[yt.index] || { id, title: String(req.body?.title || '').slice(0, 200) || null, channel: null, thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` };
+  return playVideo(v);
+}));
+app.post('/api/youtube/:dir(next|previous)', wrap(async (req) => {
+  if (!yt.queue.length) throw new Error('Nothing to skip to. Search and pick a song first.');
+  const step = req.params.dir === 'next' ? 1 : -1;
+  const i = yt.index + step;
+  if (i < 0) throw new Error('Already at the first song');
+  if (i >= yt.queue.length) throw new Error('No more songs in this list. Search again for more.');
+  yt.index = i;
+  return playVideo(yt.queue[i]);
+}));
+app.get('/api/youtube/now', wrap(async () => {
+  let appId = null, playState = null;
+  if (tv?.connected) {
+    try { const m = ((await tv.mediaState()).foregroundAppInfo || [])[0] || {}; appId = m.appId || null; playState = m.playState || null; } catch {}
+    if (!appId) { try { appId = (await tv.foregroundApp())?.appId || null; } catch {} }
+  }
+  const onYouTube = /youtube/i.test(appId || '');
+  return {
+    ok: true, onYouTube, playState: onYouTube ? playState : null,
+    // What this app last started. If someone changed the video on the TV since, we can't know its title.
+    playing: yt.playing, index: yt.index, queueLength: yt.queue.length, source: ytKey() ? 'api' : 'web',
+  };
 }));
 
 app.listen(PORT, '0.0.0.0', () => {

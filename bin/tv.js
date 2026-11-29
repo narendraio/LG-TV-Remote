@@ -24,6 +24,10 @@ Inputs     inputs                  list inputs
            input <name or id>      e.g. input hdmi2
 Text       type <text...>          type into the TV's on-screen keyboard
            toast <message...>      show a notification on the TV
+YouTube    yt <search...>          play the top result on the TV
+           yt search <search...>   list results (then: yt play <id>)
+           yt next | yt previous   next / previous song from the last search
+           yt now                  what's playing
 Other      status
 
 Server:    ${BASE}  (set TV_REMOTE_URL to change; REMOTE_PIN if PIN-protected)`;
@@ -108,6 +112,31 @@ async function main(argv) {
       if (!inp) throw new Error(`No input matches "${args.join(' ')}". Run "tv inputs" to list them.`);
       await call('/api/input', { id: inp.id });
       return console.log(`Switched to ${inp.label}`);
+    }
+    case 'yt': case 'youtube': {
+      const show = (v) => `${v.title || v.id}${v.channel ? ` — ${v.channel}` : ''}${v.live ? ' (LIVE)' : v.duration ? ` (${v.duration})` : ''}`;
+      if (a0 === 'next' || a0 === 'previous' || a0 === 'prev') {
+        const r = await call(`/api/youtube/${a0 === 'next' ? 'next' : 'previous'}`, {});
+        return console.log(`Playing ${show(r.playing)}`);
+      }
+      if (a0 === 'now') {
+        const r = await call('/api/youtube/now');
+        if (!r.onYouTube) return console.log('YouTube is not open on the TV');
+        return console.log(r.playing ? `${r.playState || 'on'}: ${show(r.playing)}` : `YouTube is ${r.playState || 'open'}`);
+      }
+      if (a0 === 'play') {
+        if (!args[1]) throw new Error('usage: tv yt play <video id>');
+        const r = await call('/api/youtube/play', { id: args[1] });
+        return console.log(`Playing ${show(r.playing)}`);
+      }
+      const listOnly = a0 === 'search';
+      const q = (listOnly ? args.slice(1) : args).join(' ');
+      if (!q) throw new Error('usage: tv yt <search words>');
+      const { results } = await call(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+      if (!results.length) throw new Error(`No YouTube results for "${q}"`);
+      if (listOnly) { for (const v of results) console.log(`${v.id}  ${show(v)}`); return; }
+      const r = await call('/api/youtube/play', { id: results[0].id });
+      return console.log(`Playing ${show(r.playing)}`);
     }
     case 'type': return call('/api/text', { text: args.join(' ') });
     case 'toast': return call('/api/toast', { message: args.join(' ') });

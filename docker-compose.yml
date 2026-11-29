@@ -8,6 +8,7 @@ services:
     environment:
       PORT: "8080"
       # REMOTE_PIN: "1234"
+      # YOUTUBE_API_KEY: "your-key"   # optional, for reliable YouTube search
     volumes:
       - tv-remote-data:/data
 
